@@ -19,8 +19,6 @@ upgrading.
 
 - CI: re-pin org third-party allowlist to 0d0ec2d (renewed freshness overrides). No consumer action.
 
-### Changed
-
 - **CI: the lab-certificate gate verifies against the lab's rotated key list.**
   The lab's first signing key is retired: certificates it already issued still
   verify, and nothing new it signs ever can. Consumers do nothing.
