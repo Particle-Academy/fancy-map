@@ -36,10 +36,10 @@ const OSM_ATTRIBUTION =
 const PIN_STYLE_ID = "fancy-map-leaflet-pin-style";
 const PIN_CSS = `
 .fancy-map-pin{display:flex;align-items:center;justify-content:center;width:26px;height:26px;
-  border-radius:50% 50% 50% 0;background:var(--fancy-map-pin,#2563eb);transform:rotate(-45deg);
-  box-shadow:0 1px 4px rgba(0,0,0,.4);border:2px solid #fff;cursor:pointer;transition:transform .12s}
-.fancy-map-pin>span{transform:rotate(45deg);font-size:12px;line-height:1;color:#fff;font-weight:700}
-.fancy-map-pin.is-selected{outline:3px solid rgba(37,99,235,.5);outline-offset:1px}
+  border-radius:50% 50% 50% 0;background:var(--fancy-map-pin,var(--fancy-p-info-600,#2563eb));transform:rotate(-45deg);
+  box-shadow:0 1px 4px rgba(0,0,0,.4);border:2px solid var(--fancy-map-pin-on,#fff);cursor:pointer;transition:transform .12s}
+.fancy-map-pin>span{transform:rotate(45deg);font-size:12px;line-height:1;color:var(--fancy-map-pin-on,#fff);font-weight:700}
+.fancy-map-pin.is-selected{outline:3px solid color-mix(in srgb,var(--fancy-map-pin-selected,var(--fancy-focus,#2563eb)) 50%,transparent);outline-offset:1px}
 .fancy-map-pin:hover{transform:rotate(-45deg) scale(1.08)}`;
 
 function esc(value: string): string {
@@ -149,7 +149,7 @@ export function leafletProvider(options: LeafletProviderOptions = {}): MapProvid
       const iconFor = (m: MapMarker) =>
         L.divIcon({
           className: "",
-          html: `<div class="fancy-map-pin${m.id === selected ? " is-selected" : ""}" data-map-marker-id="${esc(m.id)}" style="--fancy-map-pin:${esc(m.color ?? "#2563eb")}"><span>${esc(m.icon ?? "")}</span></div>`,
+          html: `<div class="fancy-map-pin${m.id === selected ? " is-selected" : ""}" data-map-marker-id="${esc(m.id)}"${m.color ? ` style="--fancy-map-pin:${esc(m.color)}"` : ""}><span>${esc(m.icon ?? "")}</span></div>`,
           iconSize: [26, 26],
           iconAnchor: [13, 26],
         });

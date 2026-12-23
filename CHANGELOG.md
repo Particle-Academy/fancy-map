@@ -15,6 +15,20 @@ upgrading.
 
 ## [Unreleased]
 
+### Added
+
+- **Map pins follow the kit's theme on both engines.** Set `--fancy-map-pin`
+  (falls back to `--fancy-p-info-600`), `--fancy-map-pin-on` (border and icon)
+  or `--fancy-map-pin-selected` (falls back to `--fancy-focus`). A marker's own
+  `color` still wins, and with no token set the pins look as they did.
+  Google paints on a canvas, so its pins read the tokens when they are drawn:
+  after switching theme at run time, update the markers to repaint them.
+
+### Fixed
+
+- Setting `--fancy-map-pin` on the page had no effect with Leaflet, because each
+  pin without a `color` set the default blue on itself.
+
 ### Changed
 
 - CI: re-pin org third-party allowlist to 0d0ec2d (renewed freshness overrides). No consumer action.

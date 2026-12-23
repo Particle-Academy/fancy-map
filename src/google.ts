@@ -1,3 +1,4 @@
+import { tokenColor } from "./token-color";
 import type {
   LatLng,
   MapEventMap,
@@ -58,11 +59,17 @@ export function googleProvider(options: GoogleProviderOptions): MapProvider {
       const markerData = new Map<string, MapMarker>();
       let selected: string | null = mount.selectedId ?? null;
 
+      // Google paints pins on a canvas, where var() means nothing, so the tokens
+      // are read from the map element each time a pin is drawn.
+      const pinColor = () => tokenColor(host, ["--fancy-map-pin", "--fancy-p-info-600"], "#2563eb");
+      const pinOn = () => tokenColor(host, ["--fancy-map-pin-on"], "#ffffff");
+      const pinSelected = () => tokenColor(host, ["--fancy-map-pin-selected", "--fancy-focus"], "#1d4ed8");
+
       const iconFor = (m: MapMarker, isSelected: boolean): google.maps.Symbol => ({
         path: PIN_PATH,
-        fillColor: m.color ?? "#2563eb",
+        fillColor: m.color ?? pinColor(),
         fillOpacity: 1,
-        strokeColor: isSelected ? "#1d4ed8" : "#ffffff",
+        strokeColor: isSelected ? pinSelected() : pinOn(),
         strokeWeight: isSelected ? 4 : 2,
         scale: isSelected ? 1.35 : 1.2,
         anchor: new google.maps.Point(12, 36),
@@ -70,7 +77,7 @@ export function googleProvider(options: GoogleProviderOptions): MapProvider {
       });
 
       const labelFor = (m: MapMarker): google.maps.MarkerLabel | undefined =>
-        m.icon ? { text: m.icon, color: "#ffffff", fontSize: "11px", fontWeight: "700" } : undefined;
+        m.icon ? { text: m.icon, color: pinOn(), fontSize: "11px", fontWeight: "700" } : undefined;
 
       const addMarker = (m: MapMarker) => {
         const marker = new google.maps.Marker({
