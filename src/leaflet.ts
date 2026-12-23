@@ -109,6 +109,7 @@ export function leafletProvider(options: LeafletProviderOptions = {}): MapProvid
       const mod = await import("leaflet");
       const L = ((mod as unknown as { default?: typeof import("leaflet") }).default ??
         mod) as typeof import("leaflet");
+      mount.signal?.throwIfAborted();
       ensurePinStyle();
       warnIfStylesheetMissing();
 
@@ -154,6 +155,23 @@ export function leafletProvider(options: LeafletProviderOptions = {}): MapProvid
           iconAnchor: [13, 26],
         });
 
+      /** Leaflet reads a marker's title and tooltip once, when it is added. */
+      const relabel = (marker: import("leaflet").Marker, label?: string) => {
+        marker.options.title = label;
+        const el = marker.getElement();
+        if (label) {
+          el?.setAttribute("title", label);
+          if (marker.getTooltip()) {
+            marker.setTooltipContent(esc(label));
+          } else {
+            marker.bindTooltip(esc(label));
+          }
+        } else {
+          el?.removeAttribute("title");
+          marker.unbindTooltip();
+        }
+      };
+
       const addMarker = (m: MapMarker) => {
         const marker = L.marker([m.position.lat, m.position.lng], {
           icon: iconFor(m),
@@ -181,16 +199,68 @@ export function leafletProvider(options: LeafletProviderOptions = {}): MapProvid
         return { center: { lat: c.lat, lng: c.lng }, zoom: map.getZoom() };
       };
 
-      map.on("moveend zoomend", () => emit("viewchange", currentView()));
+      // Leaflet drops a camera change that arrives during a zoom animation, and a
+      // zoom starts one frame after it is asked for. So a change that arrives in
+      // either is held, and made once the map is still; the newest one wins.
+      type Change = { view: Partial<MapView>; animate: boolean } | { points: LatLng[]; padding: number };
+      let held: Change | null = null;
+      let zooming = false;
+      let starting: number | undefined;
+
+      const make = (change: Change) => {
+        if ("points" in change) {
+          const bounds = L.latLngBounds(change.points.map((p) => [p.lat, p.lng] as [number, number]));
+          map.fitBounds(bounds, { padding: [change.padding, change.padding] });
+        } else {
+          const c = change.view.center ?? currentView().center;
+          const z = change.view.zoom ?? map.getZoom();
+          map.setView([c.lat, c.lng], z, { animate: change.animate });
+        }
+        // Asked for after Leaflet's own frame, so by then a zoom has begun.
+        if (typeof requestAnimationFrame === "function") {
+          starting = requestAnimationFrame(() => {
+            starting = undefined;
+            release();
+          });
+        }
+      };
+      const release = () => {
+        if (held && !zooming && starting === undefined) {
+          const change = held;
+          held = null;
+          make(change);
+        }
+      };
+      const move = (change: Change) => {
+        if (!zooming && starting === undefined) {
+          make(change);
+        } else if (held && "view" in held && "view" in change) {
+          held = { ...change, view: { ...held.view, ...change.view } };
+        } else {
+          held = change;
+        }
+      };
+
+      map.on("zoomstart", () => {
+        zooming = true;
+      });
+      map.on("moveend zoomend", (e) => {
+        if (e.type === "moveend") {
+          zooming = false; // Leaflet ends a zoom with zoomend, then moveend
+        }
+        if (!held) {
+          emit("viewchange", currentView());
+        } else {
+          release();
+        }
+      });
       map.on("click", (e: import("leaflet").LeafletMouseEvent) =>
         emit("click", { position: { lat: e.latlng.lat, lng: e.latlng.lng } }),
       );
 
       return {
         setView(view, animate = true) {
-          const c = view.center ?? currentView().center;
-          const z = view.zoom ?? map.getZoom();
-          map.setView([c.lat, c.lng], z, { animate });
+          move({ view, animate });
         },
         getView: currentView,
         setMarkers(next: MapMarker[]) {
@@ -210,6 +280,9 @@ export function leafletProvider(options: LeafletProviderOptions = {}): MapProvid
                 prev.label !== m.label
               ) {
                 existing.setIcon(iconFor(m));
+              }
+              if (prev?.label !== m.label) {
+                relabel(existing, m.label);
               }
               if (!!m.draggable !== !!prev?.draggable) {
                 if (m.draggable) {
@@ -243,8 +316,7 @@ export function leafletProvider(options: LeafletProviderOptions = {}): MapProvid
           if (!points.length) {
             return;
           }
-          const bounds = L.latLngBounds(points.map((p) => [p.lat, p.lng] as [number, number]));
-          map.fitBounds(bounds, { padding: [padding, padding] });
+          move({ points, padding });
         },
         on(event, cb) {
           let set = listeners.get(event);
@@ -265,7 +337,14 @@ export function leafletProvider(options: LeafletProviderOptions = {}): MapProvid
             if (raf2 !== undefined) {
               cancelAnimationFrame(raf2);
             }
+            if (starting !== undefined) {
+              cancelAnimationFrame(starting);
+            }
           }
+          held = null;
+          // Leaflet does not cancel the end of a running zoom when the map is
+          // removed, and it then throws on the map that is gone.
+          (map as unknown as { _animatingZoom?: boolean })._animatingZoom = false;
           map.remove();
           markerLayers.clear();
           markerData.clear();

@@ -42,6 +42,7 @@ export function googleProvider(options: GoogleProviderOptions): MapProvider {
       setOptions({ key: options.apiKey, v: options.version ?? "weekly" });
       await importLibrary("maps");
       await importLibrary("marker");
+      mount.signal?.throwIfAborted();
 
       const map = new google.maps.Map(host, {
         center: { lat: mount.view.center.lat, lng: mount.view.center.lng },
@@ -150,6 +151,9 @@ export function googleProvider(options: GoogleProviderOptions): MapProvider {
               }
               if (!prev || prev.icon !== m.icon) {
                 existing.setLabel(labelFor(m) ?? null);
+              }
+              if (!prev || prev.label !== m.label) {
+                existing.setTitle(m.label ?? null);
               }
               if (!!m.draggable !== !!prev?.draggable) {
                 existing.setDraggable(!!m.draggable);

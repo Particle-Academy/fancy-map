@@ -30,6 +30,22 @@ upgrading.
 
 - Setting `--fancy-map-pin` on the page had no effect with Leaflet, because each
   pin without a `color` set the default blue on itself.
+- **Leaflet: a `view`, `fitTo`, `follow` or handle call that arrived while the map
+  was still zooming was dropped.** It is now where the map ends up, and the
+  camera in between is no longer reported to `onViewChange`.
+- **Leaflet: unmounting the map during a zoom threw an uncaught error**
+  (`reading '_leaflet_pos'`) a moment later.
+- **Changing a marker's `label` did nothing after the marker was added.** The
+  title and Leaflet's hover label now follow it, including when a label is added
+  or removed. Google's title follows it too.
+- **Giving a moved map another `provider` started the new engine at the first
+  view** and left it there. It starts at the current view, markers and selection.
+- **A blank map with "Map container is already initialized"** when a provider was
+  replaced, or React StrictMode remounted the map, before Leaflet had loaded, in
+  bundles that keep Leaflet in the same file. Providers get a new optional
+  `signal` in `mount(host, opts)`. If you wrote your own, call
+  `opts.signal?.throwIfAborted()` once your engine has loaded; without it, it
+  behaves as before.
 
 ### Changed
 

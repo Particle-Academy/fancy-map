@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MapMarker, MapMountOptions } from "../src/types";
 
-const googleMarkers: { icon: { fillColor: string; strokeColor: string }; label?: { color: string } }[] = [];
+const googleMarkers: { icon: { fillColor: string; strokeColor: string }; label?: { color: string }; title?: string | null }[] = [];
 
 vi.mock("@googlemaps/js-api-loader", () => ({ setOptions: () => {}, importLibrary: async () => ({}) }));
 
@@ -26,8 +26,12 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   class Marker {
-    constructor(o: (typeof googleMarkers)[number]) {
+    constructor(private o: (typeof googleMarkers)[number]) {
       googleMarkers.push(o);
+    }
+    setPosition() {}
+    setTitle(title: string | null) {
+      this.o.title = title;
     }
     addListener() {}
     setMap() {}
@@ -76,6 +80,25 @@ describe("google pins", () => {
     host.style.setProperty("--fancy-map-pin", "not-a-colour");
     await mount([pin("a")]);
     expect(googleMarkers[0]!.icon.fillColor).toBe("#2563eb");
+  });
+});
+
+describe("google markers", () => {
+  it("take a changed label as their title", async () => {
+    const handle = await googleProvider({ apiKey: "test" }).mount(host, options([pin("a", { label: "Old" })]));
+    expect(googleMarkers[0]!.title).toBe("Old");
+    handle.setMarkers([pin("a", { label: "New" })]);
+    expect(googleMarkers[0]!.title).toBe("New");
+    handle.setMarkers([pin("a")]);
+    expect(googleMarkers[0]!.title).toBeNull();
+  });
+
+  it("draw nothing for a map that was given up while Google was loading", async () => {
+    const gone = new AbortController();
+    const mounting = googleProvider({ apiKey: "test" }).mount(host, { ...options([pin("a")]), signal: gone.signal });
+    gone.abort();
+    await expect(mounting).rejects.toThrow();
+    expect(googleMarkers).toEqual([]);
   });
 });
 

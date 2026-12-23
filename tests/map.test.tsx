@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, type ReactElement } from "react";
+import { StrictMode, act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { leafletProvider } from "../src/leaflet";
 import { Map } from "../src/Map";
 import type { LatLng, MapHandle, MapMarker, MapProvider, MapView } from "../src/types";
 
@@ -209,5 +210,50 @@ describe("marker positions", () => {
         await mount(<Map provider={f.provider} view={VIEW} markers={[]} fitTo={points} />);
 
         expect(f.calls.some((c) => c.startsWith("fitBounds:2"))).toBe(true);
+    });
+});
+
+describe("Map / another provider", () => {
+    it("starts the new engine where the map is now, not where the first one began", async () => {
+        const first = fakeProvider();
+        const second = fakeProvider();
+        const moved: MapView = { center: { lat: 11, lng: 22 }, zoom: 9 };
+        const host = document.createElement("div");
+        document.body.append(host);
+        const root = createRoot(host);
+        roots.push(root);
+        await rerender(root, <Map provider={first.provider} view={VIEW} markers={[marker("a")]} />);
+        // The visitor moves the map, and the app stores what it was told.
+        first.emit("viewchange", moved);
+        await rerender(root, <Map provider={first.provider} view={moved} markers={[marker("b")]} selectedId="b" />);
+        await rerender(root, <Map provider={second.provider} view={moved} markers={[marker("b")]} selectedId="b" />);
+
+        const opts = (second.provider.mount as ReturnType<typeof vi.fn>).mock.calls[0]![1];
+        expect(opts).toMatchObject({ view: moved, markers: [{ id: "b" }], selectedId: "b" });
+        expect(second.calls).toContain(`setView:${JSON.stringify(moved)}:true`);
+        expect(first.destroyed).toBe(1);
+    });
+
+    it("tells a provider that is no longer wanted, so it can leave the element alone", async () => {
+        const f = fakeProvider();
+        const host = await mount(<Map provider={f.provider} view={VIEW} />);
+        const { signal } = (f.provider.mount as ReturnType<typeof vi.fn>).mock.calls[0]![1];
+        expect(signal.aborted).toBe(false);
+        await act(async () => roots.pop()!.unmount());
+        expect(signal.aborted).toBe(true);
+        expect(host.innerHTML).toBe("");
+    });
+
+    it("shows one working map under StrictMode, which mounts every effect twice", async () => {
+        const onError = vi.fn();
+        const onReady = vi.fn();
+        const provider = leafletProvider();
+        const host = await mount(
+            <StrictMode><Map provider={provider} view={VIEW} markers={[marker("a")]} onReady={onReady} onError={onError} /></StrictMode>,
+        );
+        await vi.waitFor(() => expect(host.querySelectorAll("[data-map-marker-id]")).toHaveLength(1));
+        expect(onError).not.toHaveBeenCalled();
+        expect(onReady).toHaveBeenCalledTimes(1);
+        expect(host.querySelectorAll(".leaflet-map-pane")).toHaveLength(1);
     });
 });

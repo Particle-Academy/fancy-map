@@ -74,11 +74,13 @@ export function Map({
   // prop-sync effects below re-run and apply current props to the fresh engine.
   const [ready, setReady] = useState(0);
 
-  // Latest callbacks + the initial mount snapshot, kept in refs so the mount
-  // effect stays mount-once (it only re-runs when the provider identity changes).
+  // Latest callbacks + controlled state, kept in refs so the mount effect only
+  // re-runs when the provider identity changes, and then starts the new engine
+  // where the map is now.
   const cbRef = useRef({ onViewChange, onSelect, onMarkerDragEnd, onMapClick, onReady, onError });
   cbRef.current = { onViewChange, onSelect, onMarkerDragEnd, onMapClick, onReady, onError };
-  const initialRef = useRef({ view, markers, selectedId });
+  const stateRef = useRef({ view, markers, selectedId });
+  stateRef.current = { view, markers, selectedId };
   // The last camera the map itself emitted — lets the view-sync effect ignore
   // the echo of a user pan (which would otherwise fight the animation).
   const lastEmitted = useRef<MapView | null>(null);
@@ -88,20 +90,19 @@ export function Map({
     if (!host) {
       return;
     }
-    let disposed = false;
+    const wanted = new AbortController();
     let handle: MapHandle | null = null;
     const offs: Array<() => void> = [];
 
     Promise.resolve(
       provider.mount(host, {
-        view: initialRef.current.view,
-        markers: initialRef.current.markers,
-        selectedId: initialRef.current.selectedId,
+        ...stateRef.current,
         interactive: true,
+        signal: wanted.signal,
       }),
     )
       .then((h) => {
-        if (disposed) {
+        if (wanted.signal.aborted) {
           h.destroy();
           return;
         }
@@ -120,13 +121,13 @@ export function Map({
         setReady((n) => n + 1);
       })
       .catch((err) => {
-        if (!disposed) {
+        if (!wanted.signal.aborted) {
           cbRef.current.onError?.(err);
         }
       });
 
     return () => {
-      disposed = true;
+      wanted.abort();
       for (const off of offs) {
         off();
       }
@@ -134,6 +135,7 @@ export function Map({
       if (handleRef.current === handle) {
         handleRef.current = null;
       }
+      lastEmitted.current = null; // the next engine has reported nothing yet
     };
   }, [provider]);
 

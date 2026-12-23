@@ -58,6 +58,12 @@ export type MapMountOptions = {
   selectedId?: string | null;
   /** True when the component is server/hydration constrained; providers ignore. */
   interactive?: boolean;
+  /**
+   * Aborted when the component no longer wants this mount (unmounted, or given
+   * another provider). Check it after loading the engine and before touching the
+   * element: by then another provider may own it.
+   */
+  signal?: AbortSignal;
 };
 
 /**

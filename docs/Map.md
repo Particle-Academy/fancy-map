@@ -143,6 +143,7 @@ entry. Nothing engine-specific needs to run on the server.
 
 Implement `{ name, mount(host, opts) => MapHandle }` where `MapHandle` is
 `setView / getView / setMarkers / setSelected / fitBounds / on / destroy`. Lazy-
-load the heavy SDK inside `mount` (it runs client-side), create the native map
-into `host`, and translate the engine's events into the four `on(...)` events.
+load the heavy SDK inside `mount` (it runs client-side), then call
+`opts.signal?.throwIfAborted()` (the component may have been unmounted, or given
+another provider, while it loaded), create the native map into `host`, and translate the engine's events into the four `on(...)` events.
 `src/leaflet.ts` is the reference (~180 lines).
