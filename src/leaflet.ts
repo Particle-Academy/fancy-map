@@ -199,45 +199,87 @@ export function leafletProvider(options: LeafletProviderOptions = {}): MapProvid
         return { center: { lat: c.lat, lng: c.lng }, zoom: map.getZoom() };
       };
 
-      // Leaflet drops a camera change that arrives during a zoom animation, and a
-      // zoom starts one frame after it is asked for. So a change that arrives in
-      // either is held, and made once the map is still; the newest one wins.
+      // Leaflet drops a camera change that arrives during a zoom animation, and an
+      // animated zoom starts one frame after it is asked for. So a change that
+      // arrives in either is held, and made once the map is still; the newest wins.
+      // A hidden tab runs no frames, so there every change is made at once.
       type Change = { view: Partial<MapView>; animate: boolean } | { points: LatLng[]; padding: number };
       let held: Change | null = null;
+      let latest: Change | null = null;
+      /** The animated change the map is still on its way to. */
+      let underway: Change | null = null;
       let zooming = false;
+      /** The frame an animated zoom is waiting for. */
       let starting: number | undefined;
+      /** Where the map stands since it was hidden during that wait. */
+      let settled: MapView | null = null;
+
+      const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
+      const still = () => !zooming && (starting === undefined || hidden());
+      /** The zoom Leaflet will settle on when asked for this one. */
+      const allowed = (zoom: number) => {
+        const snap = map.options.zoomSnap;
+        const snapped = snap ? Math.round(zoom / snap) * snap : zoom;
+        return Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), snapped));
+      };
+      const merge = (first: Change | null, next: Change): Change =>
+        first && "view" in first && "view" in next ? { ...next, view: { ...first.view, ...next.view } } : next;
 
       const make = (change: Change) => {
+        latest = change;
+        const jump = hidden() || ("view" in change && !change.animate);
+        let zoom: number;
         if ("points" in change) {
-          const bounds = L.latLngBounds(change.points.map((p) => [p.lat, p.lng] as [number, number]));
-          map.fitBounds(bounds, { padding: [change.padding, change.padding] });
+          const { points, padding } = change;
+          const bounds = L.latLngBounds(points.map((p) => [p.lat, p.lng] as [number, number]));
+          zoom = map.getBoundsZoom(bounds, false, L.point(padding * 2, padding * 2));
+          map.fitBounds(bounds, { padding: [padding, padding], ...(jump ? { animate: false } : {}) });
         } else {
           const c = change.view.center ?? currentView().center;
-          const z = change.view.zoom ?? map.getZoom();
-          map.setView([c.lat, c.lng], z, { animate: change.animate });
+          zoom = change.view.zoom ?? map.getZoom();
+          map.setView([c.lat, c.lng], zoom, { animate: !jump });
         }
-        // Asked for after Leaflet's own frame, so by then a zoom has begun.
-        if (typeof requestAnimationFrame === "function") {
+        if (latest !== change) {
+          return; // a listener has already asked for another
+        }
+        underway = jump ? null : change;
+        // Not there yet, so Leaflet has asked for a frame. Ours is asked for after
+        // it, so by then the zoom has begun.
+        if (!jump && map.getZoom() !== allowed(zoom) && typeof requestAnimationFrame === "function") {
           starting = requestAnimationFrame(() => {
             starting = undefined;
+            if (settled) {
+              // The tab was hidden and is back, and Leaflet has only now begun the
+              // old zoom. End it, and stay where the map has been since.
+              held = merge({ view: settled, animate: false }, held ?? { view: {}, animate: false });
+              settled = null;
+              (map as unknown as { _onZoomTransitionEnd?: () => void })._onZoomTransitionEnd?.();
+            }
             release();
           });
         }
       };
       const release = () => {
-        if (held && !zooming && starting === undefined) {
+        if (held && still()) {
           const change = held;
           held = null;
           make(change);
         }
       };
       const move = (change: Change) => {
-        if (!zooming && starting === undefined) {
+        if (still()) {
           make(change);
-        } else if (held && "view" in held && "view" in change) {
-          held = { ...change, view: { ...held.view, ...change.view } };
         } else {
-          held = change;
+          held = merge(held, change);
+        }
+      };
+      /** Hidden with a change under way: no frame will finish it, so finish it now. */
+      const onVisibility = () => {
+        if (hidden() && !zooming) {
+          if (underway) {
+            make(underway);
+          }
+          release();
         }
       };
 
@@ -247,6 +289,10 @@ export function leafletProvider(options: LeafletProviderOptions = {}): MapProvid
       map.on("moveend zoomend", (e) => {
         if (e.type === "moveend") {
           zooming = false; // Leaflet ends a zoom with zoomend, then moveend
+          underway = null;
+          if (hidden() && starting !== undefined) {
+            settled = currentView();
+          }
         }
         if (!held) {
           emit("viewchange", currentView());
@@ -254,6 +300,9 @@ export function leafletProvider(options: LeafletProviderOptions = {}): MapProvid
           release();
         }
       });
+      if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", onVisibility);
+      }
       map.on("click", (e: import("leaflet").LeafletMouseEvent) =>
         emit("click", { position: { lat: e.latlng.lat, lng: e.latlng.lng } }),
       );
@@ -330,6 +379,9 @@ export function leafletProvider(options: LeafletProviderOptions = {}): MapProvid
           };
         },
         destroy() {
+          if (typeof document !== "undefined") {
+            document.removeEventListener("visibilitychange", onVisibility);
+          }
           if (typeof cancelAnimationFrame === "function") {
             if (raf1 !== undefined) {
               cancelAnimationFrame(raf1);

@@ -33,6 +33,9 @@ upgrading.
 - **Leaflet: a `view`, `fitTo`, `follow` or handle call that arrived while the map
   was still zooming was dropped.** It is now where the map ends up, and the
   camera in between is no longer reported to `onViewChange`.
+- **Leaflet: in a hidden tab, where browsers stop animating, an animated camera
+  change waited until the tab was shown.** Changes there are now made at once and
+  reported, and a change under way when the tab is hidden is finished then.
 - **Leaflet: unmounting the map during a zoom threw an uncaught error**
   (`reading '_leaflet_pos'`) a moment later.
 - **Changing a marker's `label` did nothing after the marker was added.** The
