@@ -15,6 +15,8 @@ upgrading.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
 ### Added
 
 - **Map pins follow the kit's theme on both engines.** Set `--fancy-map-pin`
